@@ -1,0 +1,46 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  jpa:
+    show-sql: false
+
+server:
+  shutdown: graceful
+
+spring.lifecycle:
+  timeout-per-shutdown-phase: 30s
+
+management:
+  endpoint:
+    health:
+      show-details: when_authorized
+  metrics:
+    distribution:
+      # Record latency histograms for SLO dashboards
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 100ms, 250ms, 500ms, 1s, 2s
+    export:
+      # Prometheus scraping + App Insights auto-export (via Java agent)
+      prometheus:
+        enabled: true
+
+logging:
+  level:
+    my.recipe: INFO
+    root: WARN
+
+# CORS — override with CORS_ALLOWED_ORIGINS env var in K8s configmap
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:https://recipe-manager.example.com}

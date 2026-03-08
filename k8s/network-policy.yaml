@@ -1,0 +1,108 @@
+# ─────────────────────────────────────────────────────────────
+# NetworkPolicy — restrict traffic to recipe-manager pods
+# ─────────────────────────────────────────────────────────────
+# Only allows:
+#   - Ingress controller → app (port 8080)
+#   - Prometheus scraping → app (port 8080)
+#   - Internal pod-to-pod communication within the deployment
+#   - DNS resolution (kube-dns)
+# ─────────────────────────────────────────────────────────────
+
+# 1. Default deny all ingress in the namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: default
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+
+---
+
+# 2. Allow ingress traffic to the application container
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-ingress
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: recipe-manager
+  policyTypes:
+    - Ingress
+  ingress:
+    # Allow traffic from NGINX Ingress controller to app port
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8080
+    # Allow intra-pod communication (sidecars ↔ app)
+    - from:
+        - podSelector:
+            matchLabels:
+              app: recipe-manager
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 9090   # Prometheus
+        - protocol: TCP
+          port: 3000   # Grafana
+        - protocol: TCP
+          port: 3100   # Loki
+
+---
+
+# 3. Restrict Grafana access — only from within the pod (sidecar) and Ingress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-grafana
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: recipe-manager
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 3000
+
+---
+
+# 4. Allow DNS resolution for all pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: default
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow all other egress (internet, Azure services, MySQL)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0

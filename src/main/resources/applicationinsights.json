@@ -1,0 +1,46 @@
+{
+  "role": {
+    "name": "recipe-manager"
+  },
+  "sampling": {
+    "percentage": 50
+  },
+  "instrumentation": {
+    "logging": {
+      "level": "INFO"
+    },
+    "micrometer": {
+      "enabled": true
+    },
+    "jdbc": {
+      "enabled": true
+    },
+    "springScheduling": {
+      "enabled": true
+    }
+  },
+  "heartbeat": {
+    "intervalSeconds": 60
+  },
+  "preview": {
+    "sampling": {
+      "overrides": [
+        {
+          "telemetryType": "request",
+          "attributes": [
+            {
+              "key": "http.url",
+              "value": "/actuator/.*",
+              "matchType": "regexp"
+            }
+          ],
+          "percentage": 0
+        }
+      ]
+    }
+  },
+  "selfDiagnostics": {
+    "destination": "console",
+    "level": "WARN"
+  }
+}

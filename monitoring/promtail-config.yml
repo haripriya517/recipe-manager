@@ -1,0 +1,67 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # Scrape Docker container logs
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        filters:
+          - name: label
+            values: ["logging=promtail"]
+
+    relabel_configs:
+      # Set container name as job label
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: 'container'
+
+      # Set container ID
+      - source_labels: ['__meta_docker_container_id']
+        target_label: 'container_id'
+
+      # Set service label from docker label
+      - source_labels: ['__meta_docker_container_label_service']
+        target_label: 'service'
+
+      # Set log path
+      - source_labels: ['__meta_docker_container_id']
+        target_label: '__path__'
+        replacement: '/var/lib/docker/containers/$1/*.log'
+
+    # Pipeline stages to parse JSON logs from logback-spring.xml
+    pipeline_stages:
+      # Parse the JSON log line directly (logback structured JSON output)
+      - json:
+          expressions:
+            level: level
+            logger: logger_name
+            thread: thread_name
+            message: message
+            service: service
+            trace_id: traceId
+            span_id: spanId
+            request_id: requestId
+
+      # Set labels for indexing
+      - labels:
+          level:
+          service:
+
+      # Output the actual log message
+      - output:
+          source: message
+
+      # Drop healthcheck logs to reduce noise
+      - match:
+          selector: '{container="recipe-manager"} |~ "actuator/health"'
+          action: drop
+

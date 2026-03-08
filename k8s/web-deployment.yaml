@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recipe-web
+  namespace: default
+  labels:
+    app: recipe-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: recipe-web
+  template:
+    metadata:
+      labels:
+        app: recipe-web
+    spec:
+      imagePullSecrets:
+        - name: acr-secret
+      containers:
+        - name: recipe-web
+          # deploy.sh and GitHub Actions both substitute the real ACR URL.
+          image: ${ACR_LOGIN_SERVER}/recipe-web:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+              name: http
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "200m"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: recipe-web-nginx-config

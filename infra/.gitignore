@@ -1,0 +1,26 @@
+# Terraform state files
+*.tfstate
+*.tfstate.*
+
+# Crash log files
+crash.log
+crash.*.log
+
+# Terraform directory
+.terraform/
+.terraform.lock.hcl
+
+# Override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# tfvars files (may contain sensitive data)
+# Keep terraform.tfvars.example but ignore actual values
+*.auto.tfvars
+
+# IDE
+.idea/
+*.iml
+.vscode/

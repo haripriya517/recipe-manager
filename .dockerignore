@@ -1,0 +1,12 @@
+target/
+!target/*.jar
+.git
+.gitignore
+.idea
+*.iml
+*.md
+docker-compose*.yml
+monitoring/
+k8s/
+.github/
+src/test/

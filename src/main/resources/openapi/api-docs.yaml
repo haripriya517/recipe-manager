@@ -1,0 +1,658 @@
+openapi: 3.1.0
+info:
+  title: Recipe Manager API
+  description: "RESTful API for managing recipes. Supports creating, reading, updating, and deleting recipes with ingredient-level detail, image uploads, and advanced filtering. Authentication is handled via JWT bearer tokens. Only recipe owners can modify or delete their recipes; all authenticated users have read access."
+  contact:
+    name: Recipe Manager Team
+    url: "https://www.myrecipe.nl"
+  license:
+    name: Apache 2.0
+    url: "https://www.apache.org/licenses/LICENSE-2.0"
+  version: 1.0.0
+externalDocs:
+  description: Project README
+  url: "https://github.com/your-org/recipe-manager"
+servers:
+  - url: "http://localhost:8080"
+    description: Local development server
+tags:
+  - name: Recipes
+    description: CRUD operations and search for recipes
+  - name: Authentication
+    description: User registration and login
+  - name: Recipes
+    description: Recipe management operations
+  - name: Authentication
+    description: Register new users and obtain JWT tokens
+paths:
+  /api/v1/recipes/{id}:
+    get:
+      tags:
+        - Recipes
+      summary: Get a recipe by ID
+      description: Returns a recipe. All authenticated users can read any recipe (read-only for non-owners).
+      operationId: getRecipeById
+      parameters:
+        - name: id
+          in: path
+          description: ID of the recipe to retrieve
+          required: true
+          schema:
+            type: integer
+            format: int64
+          example: 1
+      responses:
+        200:
+          description: Recipe found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        401:
+          description: Unauthorized – missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        404:
+          description: Recipe not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - bearerAuth: []
+    put:
+      tags:
+        - Recipes
+      summary: Update a recipe
+      description: Update a recipe. Only the owner can edit their own recipes.
+      operationId: updateRecipe
+      parameters:
+        - name: id
+          in: path
+          description: ID of the recipe to update
+          required: true
+          schema:
+            type: integer
+            format: int64
+          example: 1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipeRequest"
+        required: true
+      responses:
+        200:
+          description: Recipe updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        400:
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        401:
+          description: Unauthorized – missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        403:
+          description: Access denied – not the owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        404:
+          description: Recipe not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - bearerAuth: []
+    delete:
+      tags:
+        - Recipes
+      summary: Delete a recipe
+      description: Delete a recipe. Only the recipe owner can delete it.
+      operationId: deleteRecipe
+      parameters:
+        - name: id
+          in: path
+          description: ID of the recipe to delete
+          required: true
+          schema:
+            type: integer
+            format: int64
+          example: 1
+      responses:
+        204:
+          description: Recipe deleted
+        401:
+          description: Unauthorized – missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        403:
+          description: Access denied – not the owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        404:
+          description: Recipe not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - bearerAuth: []
+  /api/v1/recipes:
+    get:
+      tags:
+        - Recipes
+      summary: Search recipes
+      description: "List all recipes with optional filters. Supports pagination via page, size, and sort query parameters. All recipes are visible to all authenticated users."
+      operationId: getAllRecipes
+      parameters:
+        - name: vegetarian
+          in: query
+          description: Filter by vegetarian
+          required: false
+          schema:
+            type: boolean
+          example: true
+        - name: servings
+          in: query
+          description: Filter by exact number of servings
+          required: false
+          schema:
+            type: integer
+            format: int32
+          example: 4
+        - name: includeIngredients
+          in: query
+          description: Include recipes with ALL of these ingredients
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+          example: "pasta,cheese"
+        - name: excludeIngredients
+          in: query
+          description: Exclude recipes containing ANY of these ingredients
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+          example: salmon
+        - name: instructionSearch
+          in: query
+          description: Search within instructions (case-insensitive)
+          required: false
+          schema:
+            type: string
+          example: oven
+        - name: pageable
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Pageable"
+      responses:
+        200:
+          description: Page of recipes returned
+          content:
+            */*:
+              schema:
+                $ref: "#/components/schemas/PageRecipeResponse"
+        401:
+          description: Unauthorized – missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - bearerAuth: []
+    post:
+      tags:
+        - Recipes
+      summary: Create a new recipe
+      description: Create a recipe owned by the authenticated user. Requires a valid JWT token.
+      operationId: createRecipe
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipeRequest"
+        required: true
+      responses:
+        201:
+          description: Recipe created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        400:
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        401:
+          description: Unauthorized – missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - bearerAuth: []
+  /api/v1/recipes/{id}/image:
+    post:
+      tags:
+        - Recipes
+      summary: Upload recipe image
+      description: "Upload an image for a recipe. Only the owner can upload images. Accepted formats: JPEG, PNG, GIF."
+      operationId: uploadImage
+      parameters:
+        - name: id
+          in: path
+          description: ID of the recipe to attach the image to
+          required: true
+          schema:
+            type: integer
+            format: int64
+          example: 1
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+                - file
+      responses:
+        200:
+          description: Image uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        400:
+          description: Invalid file
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        401:
+          description: Unauthorized – missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        403:
+          description: Access denied – not the owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        404:
+          description: Recipe not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - bearerAuth: []
+  /api/v1/auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Create a new user account and return a JWT token for immediate use.
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRequest"
+        required: true
+      responses:
+        201:
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        400:
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        409:
+          description: Username already exists
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login and get JWT token
+      description: Authenticate with username and password to receive a JWT token.
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRequest"
+        required: true
+      responses:
+        200:
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        400:
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        401:
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    IngredientRequest:
+      type: object
+      description: Ingredient details for a recipe
+      properties:
+        name:
+          type: string
+          description: Name of the ingredient
+          example: spaghetti
+          maxLength: 200
+          minLength: 0
+        amount:
+          type: number
+          format: double
+          description: Quantity of the ingredient
+          example: 200.0
+        unit:
+          type: string
+          description: Unit of measurement
+          example: grams
+          maxLength: 50
+          minLength: 0
+      required:
+        - name
+    RecipeRequest:
+      type: object
+      description: Request payload for creating or updating a recipe
+      properties:
+        name:
+          type: string
+          description: Name of the recipe
+          example: Spaghetti Carbonara
+          maxLength: 200
+          minLength: 0
+        vegetarian:
+          type: boolean
+          description: Whether the recipe is vegetarian
+          example: false
+        servings:
+          type: integer
+          format: int32
+          description: Number of servings the recipe makes
+          example: 4
+          maximum: 1000
+          minimum: 1
+        ingredients:
+          type: array
+          items:
+            $ref: "#/components/schemas/IngredientRequest"
+            maxItems: 100
+            minItems: 1
+          maxItems: 100
+          minItems: 0
+        instructions:
+          type: string
+          description: Cooking instructions
+          example: Boil pasta. Fry pancetta. Mix eggs and cheese. Combine all.
+          maxLength: 10000
+          minLength: 0
+      required:
+        - instructions
+        - name
+        - servings
+        - vegetarian
+    IngredientResponse:
+      type: object
+      description: Ingredient details in a recipe response
+      properties:
+        name:
+          type: string
+          description: Name of the ingredient
+          example: spaghetti
+        amount:
+          type: number
+          format: double
+          description: Quantity of the ingredient
+          example: 200.0
+        unit:
+          type: string
+          description: Unit of measurement
+          example: grams
+    RecipeResponse:
+      type: object
+      description: Response payload representing a recipe
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Unique recipe identifier
+          example: 1
+        name:
+          type: string
+          description: Name of the recipe
+          example: Spaghetti Carbonara
+        vegetarian:
+          type: boolean
+          description: Whether the recipe is vegetarian
+          example: false
+        servings:
+          type: integer
+          format: int32
+          description: Number of servings
+          example: 4
+        ingredients:
+          type: array
+          description: List of ingredients
+          items:
+            $ref: "#/components/schemas/IngredientResponse"
+        instructions:
+          type: string
+          description: Cooking instructions
+          example: Boil pasta. Fry pancetta. Mix eggs and cheese. Combine all.
+        ownerUsername:
+          type: string
+          description: Username of the recipe owner
+          example: chef_john
+        imageUrl:
+          type: string
+          description: URL of the recipe image
+          example: uploads/recipe-images/1_abc123.jpg
+        editable:
+          type: boolean
+          description: Whether the current user can edit this recipe
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when the recipe was created
+          example: "2026-03-08T10:15:30"
+        updatedAt:
+          type: string
+          format: date-time
+          description: Timestamp when the recipe was last updated
+          example: "2026-03-08T12:30:00"
+    ErrorResponse:
+      type: object
+      description: Standard error response
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: Timestamp of the error
+          example: "2026-03-08T10:15:30"
+        status:
+          type: integer
+          format: int32
+          description: HTTP status code
+          example: 404
+        error:
+          type: string
+          description: HTTP error reason phrase
+          example: Not Found
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Recipe not found with id: 99"
+        path:
+          type: string
+          description: Request path that triggered the error
+          example: /api/v1/recipes/99
+        validationErrors:
+          type: object
+          additionalProperties:
+            type: string
+          description: Field-level validation errors (present only for 400 responses)
+    AuthRequest:
+      type: object
+      description: Request payload for user authentication (login or registration)
+      properties:
+        username:
+          type: string
+          description: Username
+          example: chef_john
+          maxLength: 50
+          minLength: 3
+        password:
+          type: string
+          description: Password
+          example: "SecureP@ss1"
+          maxLength: 100
+          minLength: 6
+      required:
+        - password
+        - username
+    AuthResponse:
+      type: object
+      description: Authentication response containing the JWT token
+      properties:
+        token:
+          type: string
+          description: JWT access token
+          example: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjaGVmX2pvaG4iLCJpYXQiOi...
+        type:
+          type: string
+          description: Token type
+          example: Bearer
+        username:
+          type: string
+          description: Authenticated username
+          example: chef_john
+    Pageable:
+      type: object
+      properties:
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 1
+        sort:
+          type: array
+          items:
+            type: string
+    PageRecipeResponse:
+      type: object
+      properties:
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeResponse"
+        number:
+          type: integer
+          format: int32
+        sort:
+          $ref: "#/components/schemas/SortObject"
+        first:
+          type: boolean
+        pageable:
+          $ref: "#/components/schemas/PageableObject"
+        last:
+          type: boolean
+        numberOfElements:
+          type: integer
+          format: int32
+        empty:
+          type: boolean
+    PageableObject:
+      type: object
+      properties:
+        offset:
+          type: integer
+          format: int64
+        sort:
+          $ref: "#/components/schemas/SortObject"
+        paged:
+          type: boolean
+        pageNumber:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        unpaged:
+          type: boolean
+    SortObject:
+      type: object
+      properties:
+        empty:
+          type: boolean
+        sorted:
+          type: boolean
+        unsorted:
+          type: boolean
+  securitySchemes:
+    bearerAuth:
+      type: http
+      description: Provide a valid JWT token obtained from /api/v1/auth/login
+      scheme: bearer
+      bearerFormat: JWT

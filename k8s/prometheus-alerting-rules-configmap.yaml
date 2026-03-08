@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-alerting-rules
+  namespace: default
+  labels:
+    app: recipe-manager
+    component: prometheus
+data:
+  alerting-rules.yml: |
+    groups:
+      - name: recipe-manager-alerts
+        rules:
+          - alert: RecipeManagerDown
+            expr: up{job="recipe-manager"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Recipe Manager is down"
+              description: "Recipe Manager instance {{ $labels.instance }} has been down for more than 1 minute."
+              runbook: "See docs/runbooks/service-down.md"
+
+          - alert: HighLatencyP99
+            expr: histogram_quantile(0.99, rate(http_server_requests_seconds_bucket{job="recipe-manager"}[5m])) > 2
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High P99 latency detected"
+              description: "P99 latency is {{ $value }}s (threshold: 2s) for the last 5 minutes."
+              runbook: "See docs/runbooks/high-latency.md"
+
+          - alert: HighLatencyP95
+            expr: histogram_quantile(0.95, rate(http_server_requests_seconds_bucket{job="recipe-manager"}[5m])) > 1
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High P95 latency detected"
+              description: "P95 latency is {{ $value }}s (threshold: 1s) for the last 5 minutes."
+
+          - alert: HighErrorRate
+            expr: |
+              sum(rate(http_server_requests_seconds_count{job="recipe-manager",status=~"5.."}[5m]))
+              /
+              sum(rate(http_server_requests_seconds_count{job="recipe-manager"}[5m]))
+              > 0.01
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "High 5xx error rate"
+              description: "Error rate is {{ $value | humanizePercentage }} (threshold: 1%) for the last 5 minutes."
+              runbook: "See docs/runbooks/high-error-rate.md"
+
+          - alert: HighHeapUsage
+            expr: jvm_memory_used_bytes{area="heap",job="recipe-manager"} / jvm_memory_max_bytes{area="heap",job="recipe-manager"} > 0.85
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High JVM heap usage"
+              description: "Heap usage is {{ $value | humanizePercentage }} on {{ $labels.instance }}."
+
+          - alert: DatabaseConnectionPoolExhausted
+            expr: hikaricp_connections_active{job="recipe-manager"} / hikaricp_connections_max{job="recipe-manager"} > 0.9
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Database connection pool nearly exhausted"
+              description: "Active connections are at {{ $value | humanizePercentage }} of max on {{ $labels.instance }}."
+              runbook: "See docs/runbooks/db-pool-exhausted.md"
+
+          - alert: RecipeSearchSlow
+            expr: rate(recipes_search_duration_seconds_sum{job="recipe-manager"}[5m]) / rate(recipes_search_duration_seconds_count{job="recipe-manager"}[5m]) > 1.5
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Recipe search operations are slow"
+              description: "Average search duration is {{ $value }}s (threshold: 1.5s)."

@@ -1,0 +1,279 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recipe-manager
+  namespace: default
+  labels:
+    app: recipe-manager
+spec:
+  replicas: 1   # Single-node free-tier AKS cluster; HPA scales up on demand
+    # Recreate avoids a rolling-update deadlock on the single 4-vCPU node:
+  # with a high CPU request a new pod cannot be scheduled alongside the old
+  # one, so RollingUpdate would stall until the old pod is terminated first.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: recipe-manager
+  template:
+    metadata:
+      labels:
+        app: recipe-manager
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8080"
+    spec:
+      imagePullSecrets:
+        - name: acr-secret
+      containers:
+        # ── Application container ──────────────────────────────
+        - name: recipe-manager
+          # deploy.sh and GitHub Actions both substitute the real ACR URL.
+          image: ${ACR_LOGIN_SERVER}/recipe-manager:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: recipe-manager-config
+            - secretRef:
+                name: recipe-manager-secret  # Created by CSI driver SecretProviderClass
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "1000m"
+            limits:
+              memory: "1536Mi"
+              cpu: "2000m"
+          # ── Mount Key Vault secrets via CSI driver ──────────
+          volumeMounts:
+            - name: secrets-store
+              mountPath: "/mnt/secrets-store"
+              readOnly: true
+            - name: app-logs
+              mountPath: /var/log/app
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 90
+            periodSeconds: 15
+            failureThreshold: 5
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
+
+        # ── Prometheus sidecar ─────────────────────────────────
+        - name: prometheus
+          image: prom/prometheus:latest
+          ports:
+            - containerPort: 9090
+              name: prometheus
+          args:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+            - "--storage.tsdb.path=/prometheus"
+            - "--storage.tsdb.retention.time=7d"
+            - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+            - "--web.console.templates=/usr/share/prometheus/consoles"
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: prometheus-config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+            - name: prometheus-alerting-rules
+              mountPath: /etc/prometheus/alerting-rules.yml
+              subPath: alerting-rules.yml
+            - name: prometheus-data
+              mountPath: /prometheus
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: 9090
+            initialDelaySeconds: 15
+            periodSeconds: 15
+
+        # ── Grafana sidecar ────────────────────────────────────
+        - name: grafana
+          image: grafana/grafana:latest
+          ports:
+            - containerPort: 3000
+              name: grafana
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: recipe-manager-secret
+                  key: GRAFANA_ADMIN_USER
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: recipe-manager-secret
+                  key: GRAFANA_ADMIN_PASSWORD
+            - name: GF_SERVER_ROOT_URL
+              value: "%(protocol)s://%(domain)s/grafana/"
+            - name: GF_SERVER_SERVE_FROM_SUB_PATH
+              value: "true"
+            - name: GF_INSTALL_PLUGINS
+              value: ""
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: grafana-datasource
+              mountPath: /etc/grafana/provisioning/datasources/datasource.yml
+              subPath: datasource.yml
+            - name: grafana-dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards/dashboard-provider.yml
+              subPath: dashboard-provider.yml
+            - name: grafana-dashboards
+              mountPath: /var/lib/grafana/dashboards
+            - name: grafana-data
+              mountPath: /var/lib/grafana
+          readinessProbe:
+            httpGet:
+              path: /grafana/api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /grafana/api/health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+
+        # ── Loki sidecar ──────────────────────────────────────
+        - name: loki
+          image: grafana/loki:3.6.7
+          ports:
+            - containerPort: 3100
+              name: loki
+          args:
+            - "-config.file=/etc/loki/loki-config.yml"
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "250m"
+          volumeMounts:
+            - name: loki-config
+              mountPath: /etc/loki/loki-config.yml
+              subPath: loki-config.yml
+            - name: loki-data
+              mountPath: /loki
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 3100
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: 3100
+            initialDelaySeconds: 45
+            periodSeconds: 15
+            failureThreshold: 5
+
+        # ── Promtail sidecar ───────────────────────────────────
+        - name: promtail
+          image: grafana/promtail:3.6.7
+          args:
+            - "-config.file=/etc/promtail/promtail-config.yml"
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "25m"
+            limits:
+              memory: "128Mi"
+              cpu: "100m"
+          volumeMounts:
+            - name: promtail-config
+              mountPath: /etc/promtail/promtail-config.yml
+              subPath: promtail-config.yml
+            - name: app-logs
+              mountPath: /var/log/app
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 9080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+
+      # ── Volumes ──────────────────────────────────────────────
+      volumes:
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: recipe-manager-secrets
+        - name: prometheus-config
+          configMap:
+            name: prometheus-config
+        - name: prometheus-alerting-rules
+          configMap:
+            name: prometheus-alerting-rules
+        - name: prometheus-data
+          emptyDir: {}
+        - name: grafana-datasource
+          configMap:
+            name: grafana-config
+            items:
+              - key: datasource.yml
+                path: datasource.yml
+        - name: grafana-dashboard-provider
+          configMap:
+            name: grafana-config
+            items:
+              - key: dashboard-provider.yml
+                path: dashboard-provider.yml
+        - name: grafana-dashboards
+          configMap:
+            name: grafana-dashboards
+        - name: grafana-data
+          emptyDir: {}
+        - name: app-logs
+          emptyDir: {}
+        - name: loki-config
+          configMap:
+            name: loki-config
+        - name: loki-data
+          emptyDir: {}
+        - name: promtail-config
+          configMap:
+            name: promtail-config

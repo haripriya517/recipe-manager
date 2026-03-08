@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+    <!--
+      SpotBugs exclusion filter for Recipe Manager.
+      Suppresses false positives on Lombok-generated code, DTOs,
+      Spring beans (constructor injection), and config classes.
+    -->
+
+    <!-- Exclude Lombok-generated EI_EXPOSE_REP/REP2 from DTOs and models -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+        <Or>
+            <Package name="my.recipe.dto"/>
+            <Package name="my.recipe.model"/>
+        </Or>
+    </Match>
+
+    <!-- Exclude EI_EXPOSE_REP/REP2 in ErrorResponse (Lombok @Builder) -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+        <Class name="~my\.recipe\.exception\.ErrorResponse.*"/>
+    </Match>
+
+    <!-- Exclude EI_EXPOSE_REP2 from Spring @RequiredArgsConstructor injection -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+        <Or>
+            <Class name="my.recipe.controller.RecipeController"/>
+            <Class name="my.recipe.controller.AuthController"/>
+            <Class name="my.recipe.security.SecurityConfig"/>
+            <Class name="my.recipe.security.JwtAuthenticationFilter"/>
+            <Class name="my.recipe.security.CustomUserDetailsService"/>
+            <Class name="my.recipe.service.RecipeServiceImpl"/>
+        </Or>
+    </Match>
+
+    <!-- Exclude CT_CONSTRUCTOR_THROW in JwtTokenProvider (Keys.hmacShaKeyFor is safe) -->
+    <Match>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+        <Class name="my.recipe.security.JwtTokenProvider"/>
+    </Match>
+
+    <!-- Exclude MapStruct-generated mapper implementations -->
+    <Match>
+        <Class name="~my\.recipe\.mapper\..*Impl"/>
+    </Match>
+
+    <!-- Exclude Spring Boot main class -->
+    <Match>
+        <Class name="my.recipe.RecipeManagerApplication"/>
+    </Match>
+
+    <!-- Exclude config classes from security checks (Spring-managed beans) -->
+    <Match>
+        <Package name="my.recipe.config"/>
+        <Bug category="SECURITY"/>
+    </Match>
+</FindBugsFilter>

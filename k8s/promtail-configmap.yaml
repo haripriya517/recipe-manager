@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: promtail-config
+  namespace: default
+  labels:
+    app: recipe-manager
+    component: promtail
+data:
+  promtail-config.yml: |
+    server:
+      http_listen_port: 9080
+      grpc_listen_port: 0
+
+    positions:
+      filename: /tmp/positions.yaml
+
+    clients:
+      - url: http://localhost:3100/loki/api/v1/push
+
+    scrape_configs:
+      - job_name: recipe-manager
+        static_configs:
+          - targets:
+              - localhost
+            labels:
+              job: recipe-manager
+              container: recipe-manager
+              __path__: /var/log/app/*.log
+
+        pipeline_stages:
+          # Parse the JSON log line from logstash-logback-encoder
+          - json:
+              expressions:
+                level: level
+                message: message
+                service: service
+
+          # Set labels for indexing (must match dashboard queries)
+          - labels:
+              level:
+              service:
+
+          # Output the actual log message
+          - output:
+              source: message
+
+          # Drop healthcheck logs to reduce noise
+          - drop:
+              expression: "actuator/health"

@@ -1,0 +1,1272 @@
+{
+  "info": {
+    "name": "Recipe Manager API",
+    "description": "Recipe Manager — manage, filter recipes with ingredient measurements and image uploads.\n\n## Getting Started\n1. Run **Register User** to create a user\n2. The token is automatically saved to the `token` collection variable\n3. All subsequent requests use the token via Bearer auth\n\n## Key Changes from v1\n- Ingredients now have `amount` and `unit` (measurement)\n- Recipes support image upload\n- Sharing functionality removed\n- Only the owner can edit/delete; all authenticated users can read",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "recipeId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "username",
+      "value": "testuser",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "password123",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "description": "User registration and login endpoints",
+      "item": [
+        {
+          "name": "Register User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.collectionVariables.set('token', jsonData.token);",
+                  "    console.log('Token saved:', jsonData.token.substring(0, 20) + '...');",
+                  "}",
+                  "",
+                  "pm.test('User registered successfully', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Response contains token', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.token).to.be.a('string');",
+                  "    pm.expect(jsonData.username).to.eql(pm.collectionVariables.get('username'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"{{username}}\",\n    \"password\": \"{{password}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            },
+            "description": "Register a new user. The JWT token is automatically saved to the `token` collection variable."
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.collectionVariables.set('token', jsonData.token);",
+                  "    console.log('Token saved:', jsonData.token.substring(0, 20) + '...');",
+                  "}",
+                  "",
+                  "pm.test('Login successful', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response contains token', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.token).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"{{username}}\",\n    \"password\": \"{{password}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "Login with existing credentials. The JWT token is automatically saved."
+          }
+        },
+        {
+          "name": "Register Second User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Second user registered', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"otheruser\",\n    \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            },
+            "description": "Register a second user to test read-only access."
+          }
+        },
+        {
+          "name": "Login as Second User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.collectionVariables.set('token', jsonData.token);",
+                  "    console.log('Switched to second user token');",
+                  "}",
+                  "",
+                  "pm.test('Login as second user successful', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"otheruser\",\n    \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "Login as the second user. Use this to verify read-only access to other users' recipes."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recipes - CRUD",
+      "description": "Core recipe CRUD operations",
+      "item": [
+        {
+          "name": "Create Recipe (with measurements)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.collectionVariables.set('recipeId', jsonData.id);",
+                  "    console.log('Recipe ID saved:', jsonData.id);",
+                  "}",
+                  "",
+                  "pm.test('Recipe created successfully', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Response has ingredient measurements', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.ingredients).to.be.an('array');",
+                  "    pm.expect(jsonData.ingredients[0]).to.have.property('name');",
+                  "    pm.expect(jsonData.ingredients[0]).to.have.property('amount');",
+                  "    pm.expect(jsonData.ingredients[0]).to.have.property('unit');",
+                  "});",
+                  "",
+                  "pm.test('editable flag is true for owner', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.editable).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Spaghetti Carbonara\",\n    \"vegetarian\": false,\n    \"servings\": 4,\n    \"ingredients\": [\n        {\n            \"name\": \"spaghetti\",\n            \"amount\": 400,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"pancetta\",\n            \"amount\": 200,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"egg yolks\",\n            \"amount\": 4,\n            \"unit\": \"pieces\"\n        },\n        {\n            \"name\": \"parmesan\",\n            \"amount\": 100,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"black pepper\",\n            \"amount\": 1,\n            \"unit\": \"tsp\"\n        }\n    ],\n    \"instructions\": \"Boil spaghetti. Fry pancetta until crispy. Mix egg yolks with parmesan. Combine all and toss with pepper.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            },
+            "description": "Create a new recipe with ingredient measurements (name, amount, unit). The recipe ID is saved for subsequent requests."
+          }
+        },
+        {
+          "name": "Create Vegetarian Recipe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Vegetarian recipe created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.vegetarian).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Margherita Pizza\",\n    \"vegetarian\": true,\n    \"servings\": 2,\n    \"ingredients\": [\n        {\n            \"name\": \"pizza dough\",\n            \"amount\": 250,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"tomato sauce\",\n            \"amount\": 100,\n            \"unit\": \"ml\"\n        },\n        {\n            \"name\": \"mozzarella\",\n            \"amount\": 125,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"basil\",\n            \"amount\": 5,\n            \"unit\": \"leaves\"\n        }\n    ],\n    \"instructions\": \"Roll out dough. Spread tomato sauce. Add mozzarella. Bake in oven at 250°C for 10-12 minutes. Add fresh basil.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            },
+            "description": "Create a vegetarian recipe for testing filters."
+          }
+        },
+        {
+          "name": "Create Recipe (without measurements)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recipe without measurements created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.ingredients[0].amount).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Simple Salad\",\n    \"vegetarian\": true,\n    \"servings\": 1,\n    \"ingredients\": [\n        {\n            \"name\": \"lettuce\"\n        },\n        {\n            \"name\": \"tomato\"\n        },\n        {\n            \"name\": \"olive oil\"\n        }\n    ],\n    \"instructions\": \"Wash lettuce and tomato. Chop and combine. Drizzle with olive oil.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            },
+            "description": "Create a recipe without amount/unit to test that measurements are optional."
+          }
+        },
+        {
+          "name": "Get Recipe by ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recipe retrieved', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Has editable flag', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('editable');",
+                  "});",
+                  "",
+                  "pm.test('Has ingredient measurements', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.ingredients[0]).to.have.all.keys('name', 'amount', 'unit');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}"]
+            },
+            "description": "Get a recipe by ID. Returns `editable: true` if you're the owner, `editable: false` otherwise."
+          }
+        },
+        {
+          "name": "Get All Recipes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recipes list returned', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.content).to.be.an('array');",
+                  "    pm.expect(jsonData.totalElements).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "List all recipes with pagination. All authenticated users can see all recipes."
+          }
+        },
+        {
+          "name": "Update Recipe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recipe updated', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.servings).to.eql(6);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Spaghetti Carbonara (Updated)\",\n    \"vegetarian\": false,\n    \"servings\": 6,\n    \"ingredients\": [\n        {\n            \"name\": \"spaghetti\",\n            \"amount\": 600,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"pancetta\",\n            \"amount\": 300,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"egg yolks\",\n            \"amount\": 6,\n            \"unit\": \"pieces\"\n        },\n        {\n            \"name\": \"parmesan\",\n            \"amount\": 150,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"black pepper\",\n            \"amount\": 2,\n            \"unit\": \"tsp\"\n        }\n    ],\n    \"instructions\": \"Boil spaghetti al dente. Fry pancetta until crispy. Mix egg yolks with grated parmesan. Combine all off heat and toss with pepper.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}"]
+            },
+            "description": "Update a recipe. Only the owner can update. Returns 403 for non-owners."
+          }
+        },
+        {
+          "name": "Delete Recipe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recipe deleted', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}"]
+            },
+            "description": "Delete a recipe. Only the owner can delete. Returns 403 for non-owners."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recipes - Filtering",
+      "description": "Filter and search recipes using query parameters",
+      "item": [
+        {
+          "name": "Filter: Vegetarian Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns only vegetarian recipes', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var jsonData = pm.response.json();",
+                  "    jsonData.content.forEach(function(recipe) {",
+                  "        pm.expect(recipe.vegetarian).to.be.true;",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?vegetarian=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "vegetarian",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Filter recipes by vegetarian=true."
+          }
+        },
+        {
+          "name": "Filter: By Servings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns recipes for 4 servings', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var jsonData = pm.response.json();",
+                  "    jsonData.content.forEach(function(recipe) {",
+                  "        pm.expect(recipe.servings).to.eql(4);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?servings=4",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "servings",
+                  "value": "4"
+                }
+              ]
+            },
+            "description": "Filter recipes by exact number of servings."
+          }
+        },
+        {
+          "name": "Filter: Include Ingredients",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns recipes with specified ingredients', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?includeIngredients=parmesan,spaghetti",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "includeIngredients",
+                  "value": "parmesan,spaghetti"
+                }
+              ]
+            },
+            "description": "Filter recipes that contain ALL specified ingredients (AND semantics)."
+          }
+        },
+        {
+          "name": "Filter: Exclude Ingredients",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns recipes without excluded ingredients', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?excludeIngredients=pancetta",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "excludeIngredients",
+                  "value": "pancetta"
+                }
+              ]
+            },
+            "description": "Filter recipes that do NOT contain any of the specified ingredients."
+          }
+        },
+        {
+          "name": "Filter: Instruction Search",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns recipes matching instruction text', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?instructionSearch=oven",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "instructionSearch",
+                  "value": "oven"
+                }
+              ]
+            },
+            "description": "Search recipes by instruction text (case-insensitive LIKE)."
+          }
+        },
+        {
+          "name": "Filter: Combined (vegetarian + exclude + instruction)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Combined filter returns results', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?vegetarian=true&excludeIngredients=pancetta&instructionSearch=oven",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "vegetarian",
+                  "value": "true"
+                },
+                {
+                  "key": "excludeIngredients",
+                  "value": "pancetta"
+                },
+                {
+                  "key": "instructionSearch",
+                  "value": "oven"
+                }
+              ]
+            },
+            "description": "Combined filter: vegetarian recipes without pancetta that mention 'oven'."
+          }
+        },
+        {
+          "name": "Pagination: Page 0, Size 2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Pagination works', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.size).to.eql(2);",
+                  "    pm.expect(jsonData.number).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes?page=0&size=2&sort=name,asc",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "2"
+                },
+                {
+                  "key": "sort",
+                  "value": "name,asc"
+                }
+              ]
+            },
+            "description": "Test pagination with page size of 2, sorted by name ascending."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Image Upload",
+      "description": "Upload images for recipes",
+      "item": [
+        {
+          "name": "Upload Recipe Image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Image uploaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.imageUrl).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "description": "Select an image file (jpg, png, etc.)",
+                  "src": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}/image",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}", "image"]
+            },
+            "description": "Upload an image for a recipe. Only the recipe owner can upload. Select a file in the 'file' form-data field."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Access Control Tests",
+      "description": "Test owner-only edit and read-only access for other users",
+      "item": [
+        {
+          "name": "1. Login as Owner (testuser)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    pm.collectionVariables.set('token', pm.response.json().token);",
+                  "}",
+                  "pm.test('Logged in as owner', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"{{username}}\",\n    \"password\": \"{{password}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "2. Create Recipe as Owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('recipeId', pm.response.json().id);",
+                  "}",
+                  "pm.test('Recipe created by owner', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.expect(pm.response.json().editable).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Owner's Special Recipe\",\n    \"vegetarian\": false,\n    \"servings\": 2,\n    \"ingredients\": [\n        {\n            \"name\": \"chicken\",\n            \"amount\": 500,\n            \"unit\": \"g\"\n        },\n        {\n            \"name\": \"salt\",\n            \"amount\": 1,\n            \"unit\": \"tsp\"\n        }\n    ],\n    \"instructions\": \"Season chicken. Cook in oven at 200°C for 45 minutes.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            }
+          }
+        },
+        {
+          "name": "3. Login as Other User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    pm.collectionVariables.set('token', pm.response.json().token);",
+                  "}",
+                  "pm.test('Logged in as other user', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"otheruser\",\n    \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "4. Read Recipe as Other User (200 OK, editable=false)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Other user can READ recipe', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('editable is false for non-owner', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.editable).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}"]
+            },
+            "description": "Other users can read any recipe but editable=false since they are not the owner."
+          }
+        },
+        {
+          "name": "5. Update Recipe as Other User (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Non-owner cannot UPDATE recipe (403)', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Hacked Recipe Name\",\n    \"vegetarian\": true,\n    \"servings\": 99,\n    \"ingredients\": [\n        {\n            \"name\": \"hack\",\n            \"amount\": 1,\n            \"unit\": \"unit\"\n        }\n    ],\n    \"instructions\": \"This should fail.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}"]
+            },
+            "description": "Non-owner tries to update a recipe — should get 403 Forbidden."
+          }
+        },
+        {
+          "name": "6. Delete Recipe as Other User (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Non-owner cannot DELETE recipe (403)', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}"]
+            },
+            "description": "Non-owner tries to delete a recipe — should get 403 Forbidden."
+          }
+        },
+        {
+          "name": "7. Upload Image as Other User (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Non-owner cannot upload image (403)', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/{{recipeId}}/image",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "{{recipeId}}", "image"]
+            },
+            "description": "Non-owner tries to upload an image — should get 403 Forbidden."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation Tests",
+      "description": "Test validation error handling",
+      "item": [
+        {
+          "name": "Create Recipe - Missing Name (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Validation error for missing name', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"vegetarian\": true,\n    \"servings\": 2,\n    \"ingredients\": [\n        {\n            \"name\": \"flour\",\n            \"amount\": 100,\n            \"unit\": \"g\"\n        }\n    ],\n    \"instructions\": \"Mix and bake.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            },
+            "description": "Missing recipe name should return 400 with validation errors."
+          }
+        },
+        {
+          "name": "Create Recipe - Empty Ingredients (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Validation error for empty ingredients', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Empty Recipe\",\n    \"vegetarian\": true,\n    \"servings\": 1,\n    \"ingredients\": [],\n    \"instructions\": \"Nothing to do.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            },
+            "description": "Empty ingredients list should return 400 validation error."
+          }
+        },
+        {
+          "name": "Create Recipe - Missing Ingredient Name (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Validation error for missing ingredient name', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Bad Ingredient Recipe\",\n    \"vegetarian\": true,\n    \"servings\": 1,\n    \"ingredients\": [\n        {\n            \"amount\": 100,\n            \"unit\": \"g\"\n        }\n    ],\n    \"instructions\": \"This should fail.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            },
+            "description": "Ingredient without a name should return 400 validation error."
+          }
+        },
+        {
+          "name": "Get Recipe - Not Found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recipe not found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes/99999",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes", "99999"]
+            },
+            "description": "Non-existent recipe ID should return 404."
+          }
+        },
+        {
+          "name": "Unauthenticated Request (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unauthorized without token', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recipes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recipes"]
+            },
+            "description": "Request without JWT token should return 401 Unauthorized."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Health & Info",
+      "description": "Actuator health and info endpoints (no auth required)",
+      "item": [
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Health check returns UP', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "health"]
+            }
+          }
+        },
+        {
+          "name": "Prometheus Metrics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Prometheus metrics available', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.text()).to.include('jvm_');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/actuator/prometheus",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "prometheus"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

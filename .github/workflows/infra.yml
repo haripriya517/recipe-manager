@@ -1,0 +1,473 @@
+name: Infrastructure — Provision Azure Resources
+
+# ─────────────────────────────────────────────────────────────
+# This workflow provisions (or destroys) Azure infrastructure
+# using Terraform. Run it manually from the Actions tab.
+#
+# Required GitHub Secrets:
+#   AZURE_CREDENTIALS    — Service principal JSON (az ad sp create-for-rbac --sdk-auth)
+#   ARM_CLIENT_ID        — Service principal client ID
+#   ARM_CLIENT_SECRET    — Service principal client secret
+#   ARM_SUBSCRIPTION_ID  — Azure subscription ID
+#   ARM_TENANT_ID        — Azure AD tenant ID
+#   GH_PAT               — Personal Access Token with 'repo' scope (for auto-setting secrets)
+#
+# State is persisted via GitHub Actions artifacts (branch-scoped).
+# For production, switch to an Azure Storage remote backend.
+# ─────────────────────────────────────────────────────────────
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Terraform action to perform'
+        required: true
+        default: 'apply'
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'prod'
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+
+permissions:
+  contents: read
+  actions: write   # required for artifact upload/download
+
+env:
+  TF_WORKING_DIR: infra
+  ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+  ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+  ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+  # Branch-scoped artifact name prevents cross-branch state contamination
+  STATE_ARTIFACT: terraform-state-${{ github.ref_name }}
+
+jobs:
+  # ── Single Terraform job (plan → apply/destroy) ─────────────
+  # Plan and apply run on the SAME runner so the local state file
+  # is consistent between plan and apply — no cross-job transfer.
+  terraform:
+    name: Terraform ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.action == 'destroy' && 'destroy' || inputs.environment }}
+    outputs:
+      acr_login_server: ${{ steps.tf-outputs.outputs.acr_login_server }}
+      acr_name: ${{ steps.tf-outputs.outputs.acr_name }}
+      aks_cluster_name: ${{ steps.tf-outputs.outputs.aks_cluster_name }}
+      resource_group_name: ${{ steps.tf-outputs.outputs.resource_group_name }}
+      keyvault_name: ${{ steps.tf-outputs.outputs.keyvault_name }}
+      tenant_id: ${{ steps.tf-outputs.outputs.tenant_id }}
+      kubelet_identity_client_id: ${{ steps.tf-outputs.outputs.kubelet_identity_client_id }}
+      appinsights_name: ${{ steps.tf-outputs.outputs.appinsights_name }}
+      log_analytics_workspace: ${{ steps.tf-outputs.outputs.log_analytics_workspace }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.7.0'
+          terraform_wrapper: false
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init -upgrade
+
+      # ── Restore state from the most recent workflow run ───────
+      - name: Restore Terraform state
+        id: restore-state
+        continue-on-error: true
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          name: ${{ env.STATE_ARTIFACT }}
+          path: ${{ env.TF_WORKING_DIR }}
+          search_artifacts: true
+          if_no_artifact_found: warn
+          workflow_conclusion: ""
+
+      # ── First-run safety: delete orphaned resource group ──────
+      - name: Clean up orphaned Azure resources (empty state)
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          RESOURCE_COUNT=$(terraform state list 2>/dev/null | wc -l | tr -d ' ')
+          if [ "$RESOURCE_COUNT" -eq 0 ]; then
+            echo "Terraform state is empty — checking for orphaned Azure resources..."
+            if az group show --name rg-recipe-manager &>/dev/null; then
+              echo "Orphaned resource group found — deleting to start fresh..."
+              az group delete --name rg-recipe-manager --yes
+              echo "Resource group deleted — waiting for propagation..."
+              sleep 30
+            else
+              echo "No orphaned resource group — clean first deploy"
+            fi
+          else
+            echo "State contains $RESOURCE_COUNT resources — no cleanup needed"
+          fi
+
+      # ── Import resources that exist in Azure but not in state ─
+      # Prevents "already exists" errors on re-runs after state loss.
+      - name: Import existing resources into Terraform state
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          RG="rg-recipe-manager"
+          SUB="${ARM_SUBSCRIPTION_ID}"
+
+          # Helper: import only if Azure resource exists AND not already in state
+          import_if_needed() {
+            local tf_addr="$1"
+            local az_id="$2"
+            if ! terraform state show "$tf_addr" &>/dev/null; then
+              echo "Importing $tf_addr..."
+              terraform import "$tf_addr" "$az_id" 2>/dev/null \
+                && echo "  ✓ imported" \
+                || echo "  ✗ skipped (resource may not exist yet)"
+            else
+              echo "$tf_addr already in state — skipping import"
+            fi
+          }
+
+          # Resource Group
+          if az group show --name "$RG" &>/dev/null; then
+            import_if_needed \
+              "azurerm_resource_group.main" \
+              "/subscriptions/${SUB}/resourceGroups/${RG}"
+          fi
+
+          # AKS cluster
+          AKS_ID=$(az aks show --resource-group "$RG" --name aks-recipe-manager \
+            --query id -o tsv 2>/dev/null || true)
+          if [ -n "$AKS_ID" ]; then
+            import_if_needed "azurerm_kubernetes_cluster.main" "$AKS_ID"
+
+            # AKS diagnostic setting
+            import_if_needed \
+              "azurerm_monitor_diagnostic_setting.aks" \
+              "${AKS_ID}|aks-diagnostics"
+          fi
+
+          # Key Vault
+          # List vaults in the RG — name contains 'kv-recipemgr-'
+          KV_ID=$(az keyvault list --resource-group "$RG" \
+            --query "[?starts_with(name,'kv-recipemgr-')].id" -o tsv 2>/dev/null | head -1)
+          if [ -n "$KV_ID" ]; then
+            KV_NAME=$(basename "$KV_ID")
+            import_if_needed "azurerm_key_vault.main" "$KV_ID"
+
+            # Key Vault diagnostic setting
+            import_if_needed \
+              "azurerm_monitor_diagnostic_setting.keyvault" \
+              "${KV_ID}|keyvault-diagnostics"
+
+            # Key Vault secrets (only if KV exists and secret is set)
+            JWT_ID=$(az keyvault secret show --vault-name "$KV_NAME" \
+              --name jwt-secret --query id -o tsv 2>/dev/null || true)
+            if [ -n "$JWT_ID" ]; then
+              import_if_needed "azurerm_key_vault_secret.jwt_secret" "$JWT_ID"
+            fi
+
+            APPI_ID=$(az keyvault secret show --vault-name "$KV_NAME" \
+              --name appinsights-connection-string --query id -o tsv 2>/dev/null || true)
+            if [ -n "$APPI_ID" ]; then
+              import_if_needed "azurerm_key_vault_secret.appinsights_connection_string" \
+                "$APPI_ID"
+            fi
+
+            MYSQL_URL_ID=$(az keyvault secret show --vault-name "$KV_NAME" \
+              --name mysql-url --query id -o tsv 2>/dev/null || true)
+            if [ -n "$MYSQL_URL_ID" ]; then
+              import_if_needed "azurerm_key_vault_secret.mysql_url" "$MYSQL_URL_ID"
+            fi
+
+            MYSQL_USER_ID=$(az keyvault secret show --vault-name "$KV_NAME" \
+              --name mysql-username --query id -o tsv 2>/dev/null || true)
+            if [ -n "$MYSQL_USER_ID" ]; then
+              import_if_needed "azurerm_key_vault_secret.mysql_username" "$MYSQL_USER_ID"
+            fi
+
+            MYSQL_PASS_ID=$(az keyvault secret show --vault-name "$KV_NAME" \
+              --name mysql-password --query id -o tsv 2>/dev/null || true)
+            if [ -n "$MYSQL_PASS_ID" ]; then
+              import_if_needed "azurerm_key_vault_secret.mysql_password" "$MYSQL_PASS_ID"
+            fi
+          fi
+
+      # ── Plan ──────────────────────────────────────────────────
+      - name: Terraform Plan
+        if: inputs.action == 'plan' || inputs.action == 'apply'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform plan -out=tfplan
+
+      # ── Apply (same runner, same state — no transfer issue) ──
+      - name: Terraform Apply
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -auto-approve tfplan
+
+      # ── Attach ACR to AKS (grants AcrPull without Owner role) ─
+      - name: Attach ACR to AKS
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          ACR_NAME=$(terraform output -raw acr_name 2>/dev/null || true)
+          AKS_NAME=$(terraform output -raw aks_cluster_name 2>/dev/null || true)
+          RG_NAME=$(terraform output -raw resource_group_name 2>/dev/null || true)
+          if [ -n "$ACR_NAME" ] && [ -n "$AKS_NAME" ] && [ -n "$RG_NAME" ]; then
+            echo "Attaching ACR $ACR_NAME to AKS $AKS_NAME..."
+            az aks update \
+              --resource-group "$RG_NAME" \
+              --name "$AKS_NAME" \
+              --attach-acr "$ACR_NAME" || echo "ACR attach failed (may need elevated permissions)"
+          else
+            echo "Skipping ACR attach — outputs not available"
+          fi
+
+      # ── Destroy: clean up K8s workloads first ─────────────────
+      - name: Install Helm (for destroy cleanup)
+        if: inputs.action == 'destroy'
+        uses: azure/setup-helm@v4
+
+      - name: Remove Kubernetes workloads before destroy
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          # Read cluster details from state (best-effort)
+          AKS_NAME=$(terraform output -raw aks_cluster_name 2>/dev/null || true)
+          RG_NAME=$(terraform output -raw resource_group_name 2>/dev/null || true)
+
+          if [ -z "$AKS_NAME" ] || [ -z "$RG_NAME" ]; then
+            echo "⚠️  No Terraform outputs — skipping K8s cleanup"
+            exit 0
+          fi
+
+          # Connect kubectl to AKS
+          if ! az aks get-credentials --resource-group "$RG_NAME" --name "$AKS_NAME" --overwrite-existing 2>/dev/null; then
+            echo "⚠️  Could not connect to AKS — cluster may already be deleted"
+            exit 0
+          fi
+
+          echo "── Removing application workloads ──"
+          kubectl delete deployment recipe-manager recipe-web --ignore-not-found 2>/dev/null || true
+          kubectl delete service recipe-manager-service recipe-web-service --ignore-not-found 2>/dev/null || true
+          kubectl delete ingress recipe-manager-ingress --ignore-not-found 2>/dev/null || true
+          kubectl delete hpa recipe-manager-hpa --ignore-not-found 2>/dev/null || true
+
+          echo "── Removing ConfigMaps ──"
+          kubectl delete configmap recipe-manager-config recipe-web-nginx-config \
+            prometheus-config prometheus-alerting-rules grafana-config grafana-dashboards \
+            --ignore-not-found 2>/dev/null || true
+
+          echo "── Removing secrets and SecretProviderClass ──"
+          kubectl delete secretproviderclass recipe-manager-secrets --ignore-not-found 2>/dev/null || true
+          kubectl delete secret recipe-manager-secret acr-secret --ignore-not-found 2>/dev/null || true
+
+          echo "── Waiting for pods to terminate ──"
+          kubectl wait --for=delete pod -l app=recipe-manager --timeout=60s 2>/dev/null || true
+          kubectl wait --for=delete pod -l app=recipe-web --timeout=60s 2>/dev/null || true
+
+          echo "── Removing NGINX Ingress Controller (Helm) ──"
+          helm uninstall ingress-nginx --namespace ingress-nginx --wait --timeout 120s 2>/dev/null || true
+          kubectl delete namespace ingress-nginx --ignore-not-found 2>/dev/null || true
+
+          echo "✅ Kubernetes workloads removed"
+
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform destroy -auto-approve
+
+      - name: Destroy Summary
+        if: inputs.action == 'destroy'
+        run: |
+          echo "## 🗑️ Infrastructure Destroyed" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "All Azure resources for **Recipe Manager** have been torn down:" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ Kubernetes workloads (deployments, services, configmaps)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ NGINX Ingress Controller (Helm release)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ AKS cluster" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ Azure Container Registry" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ Azure Key Vault & secrets" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ MySQL Flexible Server (if deployed)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ Application Insights & Log Analytics" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ Monitor alerts & diagnostics" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ✅ Resource Group" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "> **Note:** The Terraform state backend storage account" >> "$GITHUB_STEP_SUMMARY"
+          echo "> (\`rg-recipe-manager-tfstate\`) was **not** deleted." >> "$GITHUB_STEP_SUMMARY"
+          echo "> Remove it manually if no longer needed:" >> "$GITHUB_STEP_SUMMARY"
+          echo '> ```' >> "$GITHUB_STEP_SUMMARY"
+          echo "> az group delete --name rg-recipe-manager-tfstate --yes" >> "$GITHUB_STEP_SUMMARY"
+          echo '> ```' >> "$GITHUB_STEP_SUMMARY"
+
+      # ── Always persist state (even on failure) ────────────────
+      - name: Upload Terraform State
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.STATE_ARTIFACT }}
+          path: ${{ env.TF_WORKING_DIR }}/terraform.tfstate
+          overwrite: true
+          if-no-files-found: ignore
+
+      # ── Read outputs ──────────────────────────────────────────
+      - name: Read Terraform Outputs
+        id: tf-outputs
+        if: inputs.action == 'apply'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          if terraform output -json 2>/dev/null | grep -q '"'; then
+            echo "acr_login_server=$(terraform output -raw acr_login_server)" >> "$GITHUB_OUTPUT"
+            echo "acr_name=$(terraform output -raw acr_name)" >> "$GITHUB_OUTPUT"
+            echo "aks_cluster_name=$(terraform output -raw aks_cluster_name)" >> "$GITHUB_OUTPUT"
+            echo "resource_group_name=$(terraform output -raw resource_group_name)" >> "$GITHUB_OUTPUT"
+            echo "keyvault_name=$(terraform output -raw keyvault_name)" >> "$GITHUB_OUTPUT"
+            echo "tenant_id=$(terraform output -raw tenant_id)" >> "$GITHUB_OUTPUT"
+            echo "kubelet_identity_client_id=$(terraform output -raw aks_secrets_provider_identity_client_id)" >> "$GITHUB_OUTPUT"
+            echo "appinsights_name=$(terraform output -raw application_insights_name)" >> "$GITHUB_OUTPUT"
+            echo "log_analytics_workspace=$(terraform output -raw log_analytics_workspace_name)" >> "$GITHUB_OUTPUT"
+          else
+            echo "No outputs available yet"
+            for key in acr_login_server acr_name aks_cluster_name resource_group_name keyvault_name tenant_id kubelet_identity_client_id appinsights_name log_analytics_workspace; do
+              echo "${key}=" >> "$GITHUB_OUTPUT"
+            done
+          fi
+
+      # ── Summary ───────────────────────────────────────────────
+      - name: Print Summary
+        if: inputs.action == 'apply'
+        run: |
+          echo "## ✅ Infrastructure Provisioned" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Resource | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|----------|-------|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| AKS Cluster | ${{ steps.tf-outputs.outputs.aks_cluster_name }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| ACR | ${{ steps.tf-outputs.outputs.acr_login_server }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Key Vault | ${{ steps.tf-outputs.outputs.keyvault_name }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Resource Group | ${{ steps.tf-outputs.outputs.resource_group_name }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| App Insights | ${{ steps.tf-outputs.outputs.appinsights_name }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Log Analytics | ${{ steps.tf-outputs.outputs.log_analytics_workspace }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Next: set these GitHub Secrets for the CI/CD pipeline" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "ACR_LOGIN_SERVER=${{ steps.tf-outputs.outputs.acr_login_server }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "ACR_NAME=${{ steps.tf-outputs.outputs.acr_name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "AKS_CLUSTER_NAME=${{ steps.tf-outputs.outputs.aks_cluster_name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "AZURE_RESOURCE_GROUP=${{ steps.tf-outputs.outputs.resource_group_name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "KEYVAULT_NAME=${{ steps.tf-outputs.outputs.keyvault_name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "TENANT_ID=${{ steps.tf-outputs.outputs.tenant_id }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "KUBELET_IDENTITY_CLIENT_ID=${{ steps.tf-outputs.outputs.kubelet_identity_client_id }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      # ── Auto-set GitHub secrets for CI/CD pipeline ────────────
+      - name: Update GitHub Secrets with Terraform outputs
+        if: inputs.action == 'apply'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::GH_PAT secret not set — skipping automatic secret update."
+            echo "Set a PAT with 'repo' scope as GH_PAT to enable this step."
+            exit 0
+          fi
+
+          echo "Updating GitHub repository secrets..."
+
+          declare -A SECRETS=(
+            [ACR_LOGIN_SERVER]="${{ steps.tf-outputs.outputs.acr_login_server }}"
+            [ACR_NAME]="${{ steps.tf-outputs.outputs.acr_name }}"
+            [AKS_CLUSTER_NAME]="${{ steps.tf-outputs.outputs.aks_cluster_name }}"
+            [AZURE_RESOURCE_GROUP]="${{ steps.tf-outputs.outputs.resource_group_name }}"
+            [KEYVAULT_NAME]="${{ steps.tf-outputs.outputs.keyvault_name }}"
+            [TENANT_ID]="${{ steps.tf-outputs.outputs.tenant_id }}"
+            [KUBELET_IDENTITY_CLIENT_ID]="${{ steps.tf-outputs.outputs.kubelet_identity_client_id }}"
+          )
+
+          FAILED=0
+          for KEY in "${!SECRETS[@]}"; do
+            VALUE="${SECRETS[$KEY]}"
+            if [ -n "$VALUE" ]; then
+              gh secret set "$KEY" --body "$VALUE" && echo "  ✓ $KEY" || { echo "  ✗ $KEY"; FAILED=1; }
+            else
+              echo "  ⊘ $KEY (empty — skipped)"
+            fi
+          done
+
+          if [ "$FAILED" -eq 0 ]; then
+            echo "## 🔐 GitHub Secrets Updated" >> "$GITHUB_STEP_SUMMARY"
+            echo "The following repository secrets were automatically configured:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            for KEY in $(echo "${!SECRETS[@]}" | tr ' ' '\n' | sort); do
+              VALUE="${SECRETS[$KEY]}"
+              [ -n "$VALUE" ] && echo "$KEY=***" >> "$GITHUB_STEP_SUMMARY"
+            done
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Some secrets failed to update"
+            exit 1
+          fi
+
+  # ── Install NGINX Ingress (after apply) ─────────────────────
+  setup-ingress:
+    name: Install NGINX Ingress Controller
+    runs-on: ubuntu-latest
+    needs: terraform
+    if: inputs.action == 'apply'
+
+    steps:
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Get AKS credentials
+        run: |
+          az aks get-credentials \
+            --resource-group ${{ needs.terraform.outputs.resource_group_name }} \
+            --name ${{ needs.terraform.outputs.aks_cluster_name }} \
+            --overwrite-existing
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Install / Upgrade NGINX Ingress
+        run: |
+          helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
+          helm repo update
+          kubectl create namespace ingress-nginx 2>/dev/null || true
+          helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+            --namespace ingress-nginx \
+            --set controller.replicaCount=1 \
+            --set controller.service.externalTrafficPolicy=Local \
+            --wait --timeout 300s
+
+      - name: Wait for external IP
+        run: |
+          echo "Waiting for LoadBalancer external IP..."
+          for i in $(seq 1 30); do
+            IP=$(kubectl get svc -n ingress-nginx ingress-nginx-controller \
+              -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)
+            if [ -n "$IP" ]; then
+              echo "External IP: $IP"
+              echo "## 🌐 NGINX Ingress Ready" >> "$GITHUB_STEP_SUMMARY"
+              echo "External IP: \`$IP\`" >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+            echo "  Waiting... ($i/30)"
+            sleep 10
+          done

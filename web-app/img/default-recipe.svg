@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <rect width="400" height="300" fill="#EBF3FC"/>
+  <!-- plate -->
+  <ellipse cx="200" cy="175" rx="90" ry="16" fill="#DFE6E9"/>
+  <ellipse cx="200" cy="160" rx="80" ry="60" fill="#F8F9FA" stroke="#B2BEC3" stroke-width="2"/>
+  <ellipse cx="200" cy="155" rx="65" ry="48" fill="#FAFAFA" stroke="#DFE6E9" stroke-width="1.5"/>
+  <!-- fork -->
+  <g transform="translate(95,80) rotate(-15)">
+    <rect x="8" y="0" width="3" height="50" rx="1.5" fill="#B2BEC3"/>
+    <rect x="16" y="0" width="3" height="50" rx="1.5" fill="#B2BEC3"/>
+    <rect x="24" y="0" width="3" height="50" rx="1.5" fill="#B2BEC3"/>
+    <rect x="6" y="45" width="23" height="8" rx="3" fill="#B2BEC3"/>
+    <rect x="14" y="50" width="7" height="55" rx="3.5" fill="#B2BEC3"/>
+  </g>
+  <!-- knife -->
+  <g transform="translate(275,80) rotate(15)">
+    <path d="M8 0 C8 0 14 20 14 50 L14 55 L8 55 Z" fill="#B2BEC3"/>
+    <rect x="8" y="50" width="7" height="55" rx="3.5" fill="#B2BEC3"/>
+  </g>
+  <!-- steam lines -->
+  <path d="M175 95 Q180 80 175 65" stroke="#B2BEC3" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".5"/>
+  <path d="M200 90 Q205 72 200 57" stroke="#B2BEC3" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".5"/>
+  <path d="M225 95 Q230 80 225 65" stroke="#B2BEC3" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".5"/>
+  <!-- text -->
+  <text x="200" y="245" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="600" fill="#B2BEC3">No Image</text>
+</svg>

@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: recipe-web-nginx-config
+  namespace: default
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+
+        # ── Static files ───────────────────────────────────────────
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+
+        # ── Gzip for text assets ──────────────────────────────────
+        gzip on;
+        gzip_types text/plain text/css application/json application/javascript;
+        gzip_min_length 256;
+    }
