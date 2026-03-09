@@ -25,6 +25,21 @@ REST API for managing recipes — Spring Boot 3, Java 17, MySQL 8, JWT auth, dep
 
 ---
 
+## Live Deployment
+
+The application is deployed on Azure Kubernetes Service (AKS) and can be accessed at:
+
+| Endpoint | URL |
+|----------|-----|
+| Web UI | http://20.101.186.108 |
+| API | http://20.101.186.108/api/v1/ |
+| Swagger UI | http://20.101.186.108/swagger-ui/index.html |
+| Grafana | http://20.101.186.108/grafana/ |
+| Health | http://20.101.186.108/actuator/health |
+| Prometheus | http://20.101.186.108/actuator/prometheus |
+
+---
+
 ## Prerequisites
 
 **Local:** Java 17, Docker & Docker Compose, Git
